@@ -329,7 +329,7 @@ class GameManager {
     }
 
     loadHighScore() {
-        this.highScore = localStorage.getItem('cyberArenaHighScore') || 0;
+        this.highScore = parseInt(localStorage.getItem('cyberArenaHighScore'), 10) || 0;
     }
 
     saveHighScore() {
@@ -361,9 +361,18 @@ function showMessage(msg) {
     setTimeout(() => document.body.removeChild(message), 2000);
 }
 
+// Reuse a single AudioContext to avoid resource exhaustion
+let sharedAudioContext = null;
+function getAudioContext() {
+    if (!sharedAudioContext) {
+        sharedAudioContext = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    return sharedAudioContext;
+}
+
 function playSound(frequency, duration) {
     // Simple beep sound using Web Audio API
-    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    const audioContext = getAudioContext();
     const oscillator = audioContext.createOscillator();
     const gainNode = audioContext.createGain();
     oscillator.connect(gainNode);
