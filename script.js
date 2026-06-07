@@ -437,3 +437,18 @@ function gameLoop(timestamp) {
 
     requestAnimationFrame(gameLoop);
 }
+
+// Export for testing
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {
+        GameObject,
+        Player,
+        Enemy,
+        EnemyBoss,
+        Projectile,
+        GameManager,
+        updateHPBar,
+        showMessage,
+        playSound
+    };
+}
