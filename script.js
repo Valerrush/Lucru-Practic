@@ -1,6 +1,9 @@
 // Game variables
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
+if (!ctx) {
+    throw new Error('Failed to obtain 2D rendering context from canvas');
+}
 let gameManager;
 let lastTime = 0;
 let fps = 0;
@@ -262,18 +265,23 @@ class GameManager {
     }
 
     checkCollisions() {
+        const projectilesToRemove = new Set();
+        const enemiesToRemove = new Set();
+
         // Player projectiles vs enemies
         this.player.projectiles.forEach((proj, pIndex) => {
+            if (projectilesToRemove.has(pIndex)) return;
             this.enemies.forEach((enemy, eIndex) => {
+                if (enemiesToRemove.has(eIndex)) return;
                 if (proj.collidesWith(enemy)) {
-                    this.player.projectiles.splice(pIndex, 1);
+                    projectilesToRemove.add(pIndex);
                     if (enemy instanceof EnemyBoss) {
                         if (enemy.takeDamage()) {
-                            this.enemies.splice(eIndex, 1);
+                            enemiesToRemove.add(eIndex);
                             this.score += 10;
                         }
                     } else {
-                        this.enemies.splice(eIndex, 1);
+                        enemiesToRemove.add(eIndex);
                         this.score += 5;
                     }
                     document.getElementById('score').textContent = `Score: ${this.score}`;
@@ -282,13 +290,23 @@ class GameManager {
         });
 
         // Enemies vs player
-        this.enemies.forEach(enemy => {
+        this.enemies.forEach((enemy, eIndex) => {
+            if (enemiesToRemove.has(eIndex)) return;
             if (enemy.collidesWith(this.player)) {
                 this.player.takeDamage(10);
-                // Remove enemy
-                this.enemies.splice(this.enemies.indexOf(enemy), 1);
+                enemiesToRemove.add(eIndex);
             }
         });
+
+        // Remove marked items in reverse order to preserve indices
+        const sortedProjIndices = [...projectilesToRemove].sort((a, b) => b - a);
+        for (const idx of sortedProjIndices) {
+            this.player.projectiles.splice(idx, 1);
+        }
+        const sortedEnemyIndices = [...enemiesToRemove].sort((a, b) => b - a);
+        for (const idx of sortedEnemyIndices) {
+            this.enemies.splice(idx, 1);
+        }
     }
 
     levelUp() {
@@ -329,20 +347,31 @@ class GameManager {
     }
 
     loadHighScore() {
-        this.highScore = localStorage.getItem('cyberArenaHighScore') || 0;
+        try {
+            this.highScore = localStorage.getItem('cyberArenaHighScore') || 0;
+        } catch (e) {
+            console.warn('Could not load high score from localStorage:', e);
+            this.highScore = 0;
+        }
     }
 
     saveHighScore() {
         if (this.score > this.highScore) {
             this.highScore = this.score;
-            localStorage.setItem('cyberArenaHighScore', this.highScore);
+            try {
+                localStorage.setItem('cyberArenaHighScore', this.highScore);
+            } catch (e) {
+                console.warn('Could not save high score to localStorage:', e);
+            }
         }
     }
 }
 
 // Utility functions
 function updateHPBar() {
+    if (!gameManager || !gameManager.player) return;
     const hpFill = document.getElementById('hpFill');
+    if (!hpFill) return;
     hpFill.style.width = `${(gameManager.player.hp / gameManager.player.maxHp) * 100}%`;
 }
 
@@ -358,26 +387,39 @@ function showMessage(msg) {
     message.style.textShadow = '2px 2px #000';
     message.style.zIndex = '1000';
     document.body.appendChild(message);
-    setTimeout(() => document.body.removeChild(message), 2000);
+    setTimeout(() => {
+        if (message.parentNode) {
+            message.parentNode.removeChild(message);
+        }
+    }, 2000);
 }
 
 function playSound(frequency, duration) {
-    // Simple beep sound using Web Audio API
-    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-    const oscillator = audioContext.createOscillator();
-    const gainNode = audioContext.createGain();
-    oscillator.connect(gainNode);
-    gainNode.connect(audioContext.destination);
-    oscillator.frequency.value = frequency;
-    oscillator.type = 'square';
-    gainNode.gain.setValueAtTime(0.1, audioContext.currentTime);
-    gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + duration);
-    oscillator.start(audioContext.currentTime);
-    oscillator.stop(audioContext.currentTime + duration);
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) {
+            console.warn('Web Audio API is not supported in this browser');
+            return;
+        }
+        const audioContext = new AudioCtx();
+        const oscillator = audioContext.createOscillator();
+        const gainNode = audioContext.createGain();
+        oscillator.connect(gainNode);
+        gainNode.connect(audioContext.destination);
+        oscillator.frequency.value = frequency;
+        oscillator.type = 'square';
+        gainNode.gain.setValueAtTime(0.1, audioContext.currentTime);
+        gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + duration);
+        oscillator.start(audioContext.currentTime);
+        oscillator.stop(audioContext.currentTime + duration);
+    } catch (e) {
+        console.warn('Could not play sound:', e);
+    }
 }
 
 // Event listeners
 document.addEventListener('keydown', (e) => {
+    if (!gameManager || !gameManager.player) return;
     gameManager.player.keys[e.key] = true;
     if (e.key === 'p' || e.key === 'P') {
         gameManager.pause();
@@ -385,6 +427,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.addEventListener('keyup', (e) => {
+    if (!gameManager || !gameManager.player) return;
     gameManager.player.keys[e.key] = false;
 });
 
@@ -411,6 +454,7 @@ document.getElementById('backBtn').addEventListener('click', () => {
 });
 
 document.getElementById('pauseBtn').addEventListener('click', () => {
+    if (!gameManager) return;
     gameManager.pause();
 });
 
@@ -420,6 +464,12 @@ document.getElementById('darkModeBtn').addEventListener('click', () => {
 
 // Game loop
 function gameLoop(timestamp) {
+    if (!timestamp) {
+        lastTime = 0;
+        requestAnimationFrame(gameLoop);
+        return;
+    }
+
     const deltaTime = timestamp - lastTime;
     lastTime = timestamp;
 
@@ -432,6 +482,7 @@ function gameLoop(timestamp) {
         document.getElementById('fps').textContent = `FPS: ${fps}`;
     }
 
+    if (!gameManager) return;
     gameManager.update();
     gameManager.draw();
 
